@@ -1,5 +1,5 @@
 // Végétation vivante. Chaque organisme a son rythme, sa raideur et sa réaction à la pluie.
-import { TAU, clamp, lerp, approach, mulberry32, noise1, rgba, mix, glow, taper, bezierPoint, rand, waitTime } from './util.js';
+import { TAU, clamp, lerp, approach, mulberry32, noise1, rgba, mix, glow, taper, bezierPoint, rand, waitTime, smooth } from './util.js';
 
 const CYAN = [112, 228, 205];
 const PALE = [172, 238, 190];
@@ -436,21 +436,26 @@ class Grass {
 }
 
 export class Flora {
-  constructor(G) {
-    const R = mulberry32(991);
+  constructor(G, desc) {
+    const R = mulberry32(desc.home ? 991 : desc.seed + 991);
+    const mixOf = desc.flora;
     const { W, H, u, hz } = G;
     const wh = H - hz;
-    const gy = (x, d = 8) => Math.min(G.groundY(x), H - 6) + d * u;
+    const gy = (x, d = 8) => Math.min(G.baseGround(x), H - 6) + d * u;
 
     this.lianas = [
       [0.015, 250, 2.2, 8, 3], [0.085, 168, 1.6, -3, 0], [0.15, 315, 1.9, 16, 4], [0.225, 118, 1.3, 6, 0],
       [0.31, 196, 1.2, -9, 5], [0.93, 205, 1.9, -12, 3], [0.985, 296, 2.2, -4, 0], [0.865, 96, 1.2, 5, 4],
     ].map(([x, len, w, drift, beads], i) => new Liana(R, { x: W * x, y: -8, len, w, drift, beads, col: i % 3 === 1 ? '#071b1a' : '#02100f' }));
 
+    // certaines contrées ont peu de lianes
+    if (!desc.home) this.lianas = this.lianas.filter(() => R() < mixOf.lianas);
+
     this.pads = [];
     const clusters = [[0.30, 0.31, 6], [0.62, 0.215, 4], [0.76, 0.45, 5], [0.45, 0.60, 4], [0.14, 0.43, 4], [0.52, 0.11, 3]];
     for (const [fx, fy, n] of clusters) {
-      for (let i = 0; i < n; i++) {
+      const count = Math.round(n * mixOf.pads);
+      for (let i = 0; i < count; i++) {
         this.pads.push(new Pad(R, {
           x: W * fx + (R() - 0.5) * 100 * u, y: hz + wh * fy + (R() - 0.5) * wh * 0.07,
           r: 8 + R() * 17, notch: R() * TAU, bud: R() < 0.15, dark: R() < 0.4,
@@ -462,7 +467,7 @@ export class Flora {
     this.reeds = [
       [0.37, 0.075, 5, 32, 0.45], [0.74, 0.12, 7, 46, 0.58], [0.235, 0.19, 8, 62, 0.7],
       [0.58, 0.335, 6, 68, 0.78], [0.955, 0.36, 10, 96, 0.94], [0.065, 0.50, 11, 108, 1.05], [0.66, 0.57, 7, 76, 0.9],
-    ].map(([x, y, n, h, s]) => new Reeds(R, { x: W * x, y: hz + wh * y, n, h, s }));
+    ].map(([x, y, n, h, s]) => new Reeds(R, { x: W * x, y: hz + wh * y, n: Math.max(2, Math.round(n * mixOf.reeds)), h: h * (desc.home ? 1 : 0.75 + R() * 0.6), s }));
     this.reeds.sort((a, b) => a.y - b.y);
 
     // champignons accrochés aux racines des grands arbres
@@ -488,23 +493,90 @@ export class Flora {
       new Fern(R, { x: W * 0.155, y: H + 12 * u, s: 0.95, h: 112, n: 7, col: '#041613' }),
       new Fern(R, { x: W * 0.875, y: H + 8 * u, s: 1.02, h: 108, n: 7, col: '#041613' }),
     ];
+    if (!desc.home) {
+      const share = new Map([[BellPlant, mixOf.bells], [FilamentBloom, mixOf.blooms], [Fern, mixOf.ferns], [Mushrooms, mixOf.shrooms]]);
+      const near = this.fore.splice(-2); // les deux fougères proches restent au premier plan
+      const varied = [];
+      for (const p of this.fore) {
+        const weight = share.get(p.constructor);
+        const copies = Math.floor(weight) + (R() < weight % 1 ? 1 : 0);
+        for (let i = 0; i < copies; i++) {
+          const x = clamp(p.x + (R() - 0.5) * W * (i ? 0.2 : 0.07), 4, W - 4);
+          const s = p.s * mixOf.scale * (0.82 + R() * 0.36) * (i ? 0.72 : 1);
+          const opts = { x, y: gy(x, 6 + R() * 22), s, h: p.h, lean: (p.lean || 0) * (0.5 + R()), n: p.n, col: p.col };
+          varied.push(new p.constructor(R, opts));
+        }
+      }
+      this.fore = [...varied, ...near];
+    }
+    // miroir : tout ce qui est enraciné suit le relief retourné
+    if (desc.mirror) {
+      for (const p of [...this.fore, ...this.midGlow, ...this.reeds, ...this.pads]) {
+        p.x = G.flip(p.x);
+        if (p.lean) p.lean = -p.lean;
+      }
+      for (const l of this.lianas) { l.x = G.flip(l.x); l.drift = -l.drift; }
+    }
+    for (const p of this.fore) p.s0 = p.s;
+
+    // Les pousses : elles percent au fil des heures et de la pluie.
+    const S = mulberry32(desc.seed + 4242);
+    const kinds = [
+      [Mushrooms, mixOf.shrooms + 0.4, () => ({ n: 3 + Math.floor(S() * 6) }), 0.62],
+      [FilamentBloom, mixOf.blooms, () => ({ h: 36 + S() * 60, lean: (S() - 0.5) * 24 }), 0.6],
+      [BellPlant, mixOf.bells * 0.7, () => ({ h: 80 + S() * 70, lean: (S() - 0.5) * 40 }), 0.55],
+    ];
+    const total = kinds.reduce((n, k) => n + k[1], 0);
+    this.seedlings = [];
+    for (let i = 0; i < 80 && this.seedlings.length < 18; i++) {
+      const x = 6 + S() * (W - 12);
+      const ground = G.groundY(x);
+      if (ground > H - 12 * u) continue;
+      let r = S() * total;
+      const kind = kinds.find((k) => (r -= k[1]) <= 0) || kinds[0];
+      const plant = new kind[0](S, { x, y: ground + (6 + S() * 30) * u, s: 0.1, ...kind[2]() });
+      const rank = this.seedlings.length;
+      this.seedlings.push({ plant, full: kind[3] * (0.7 + S() * 0.6), born: 0.03 + Math.pow(rank / 18, 1.5) * 34 + S() * 0.12 });
+    }
+    this.sprouted = [];
+    this.padBudAt = this.pads.map(() => (S() < 0.3 ? 0.6 + S() * 30 : Infinity));
+    this.padBud = this.pads.map((p) => p.bud);
+
     this.grass = new Grass(R, G);
     this.G = G;
+    this.setGrowth(0);
+  }
+
+  // Combien de pousses ont percé à un âge donné.
+  sproutsAt(g) { return this.seedlings.filter((s) => g > s.born).length; }
+
+  // L'âge du monde : les pousses grandissent, les plantes s'étoffent, des bourgeons éclosent.
+  setGrowth(g) {
+    this.growth = g;
+    const vigor = 0.9 + 0.17 * smooth(0, 40, g);
+    for (const p of this.fore) p.s = p.s0 * vigor;
+    this.sprouted = [];
+    for (const s of this.seedlings) {
+      if (g <= s.born) continue;
+      s.plant.s = s.full * (0.14 + 0.86 * smooth(0, 3.5, g - s.born));
+      this.sprouted.push(s.plant);
+    }
+    this.pads.forEach((p, i) => { p.bud = this.padBud[i] || g > this.padBudAt[i]; });
   }
 
   // Points dont les insectes lumineux sont friands.
   attractors() {
-    return [...this.fore, ...this.midGlow].filter((p) => p.ax && !(p instanceof Fern));
+    return [...this.fore, ...this.midGlow, ...this.sprouted].filter((p) => p.ax && !(p instanceof Fern));
   }
 
   // Conserve l'état des corolles d'une visite à l'autre.
   save() {
     return [...this.fore, ...this.pads].map((p) => Math.round(p.open * 100) / 100);
   }
-  load(arr) {
+  load(arr, jitter = 0) {
     if (!Array.isArray(arr)) return;
     [...this.fore, ...this.pads].forEach((p, i) => {
-      if (Number.isFinite(arr[i])) p.open = p.openTarget = clamp(arr[i] + rand(-0.12, 0.12));
+      if (Number.isFinite(arr[i])) p.open = p.openTarget = clamp(arr[i] + rand(-jitter, jitter));
     });
   }
 }

@@ -29,7 +29,7 @@ class Swarm {
     this.near = chance(0.55);
     this.leaving = false;
     this.m = Array.from({ length: randInt(...this.k.n) }, () => ({
-      x: this.x + rand(-30, 30), y: this.y + rand(-30, 30), vx: 0, vy: 0, p: rand(TAU), f: rand(0.5, 1.7), s: rand(0.7, 1.25), seed: rand(100),
+      x: this.x + rand(-30, 30), y: this.y + rand(-30, 30), vx: 0, vy: 0, p: rand(TAU), f: rand(0.5, 1.7) * F.genes.tempo, s: rand(0.7, 1.25) * F.genes.size, seed: rand(100),
     }));
   }
   update(e, dt) {
@@ -100,9 +100,9 @@ class Jelly {
     this.y = rand(G.H * 0.3, G.H * 0.68);
     this.base = this.y;
     this.vy = 0;
-    this.r = rand(7, 17) * G.u;
+    this.r = rand(7, 17) * G.u * F.genes.size;
     this.p = rand(TAU);
-    this.rate = rand(1.0, 1.5);
+    this.rate = rand(1.0, 1.5) * F.genes.tempo;
     this.speed = rand(4, 9) * G.u;
     this.near = this.r > 11 * G.u;
     this.fade = 0;
@@ -122,14 +122,15 @@ class Jelly {
   draw(ctx, e) {
     const u = e.u;
     const beat = Math.sin(e.t * this.rate + this.p);
-    const w = this.r * (1 - 0.17 * Math.max(0, beat)), h = this.r * (0.82 + 0.2 * Math.max(0, beat));
+    const w = this.r * (1 - 0.17 * Math.max(0, beat)), h = this.r * (0.82 + 0.2 * Math.max(0, beat)) * this.F.genes.stretch;
     const a = this.fade * e.glow * (0.72 + 0.28 * Math.sin(e.t * 0.37 + this.p));
     const { x, y } = this;
     glow(ctx, [110, 214, 210], x, y - h * 0.2, this.r * 3.2, 0.2 * a);
     const lean = clamp(this.F.sim.windX + this.dir * 0.12, -1, 1);
     ctx.lineWidth = 0.65 * u;
-    for (let i = 0; i < 7; i++) {
-      const k = i / 6 - 0.5;
+    const strandsN = this.F.genes.tendrils;
+    for (let i = 0; i < strandsN; i++) {
+      const k = i / (strandsN - 1) - 0.5;
       const len = this.r * (2.1 + ((i * 37) % 11) / 6);
       ctx.strokeStyle = rgba([166, 232, 220], 0.26 * a);
       ctx.beginPath();
@@ -162,7 +163,7 @@ class Mirelle {
   constructor(F, grand = false) {
     this.F = F;
     this.grand = grand;
-    this.size = (grand ? 1.5 : rand(0.82, 1.08));
+    this.size = (grand ? 1.5 : rand(0.82, 1.08)) * F.genes.size;
     this.perch = F.freePerch(null, Infinity);
     this.state = this.perch ? 'emerge' : 'gone';
     this.k = 0;
@@ -282,7 +283,7 @@ class Mirelle {
       ctx.translate(0, (1 - smooth(0, 1, this.k)) * 15 * s);
     }
     ctx.translate(this.x, this.y - this.lift);
-    ctx.scale(this.dir * s, s);
+    ctx.scale(this.dir * s, s * clamp(this.F.genes.stretch, 0.8, 1.3));
     if (this.state === 'hop') ctx.rotate(lerp(-0.5, 0.35, this.k));
     if (this.state === 'dive') ctx.rotate(lerp(-0.5, 1.15, this.k));
     const st = this.stretch;
@@ -323,10 +324,11 @@ class Mirelle {
       ctx.fillStyle = rgba([150, 220, 188], 0.16 + this.sac * 0.3);
       ctx.beginPath(); ctx.ellipse(10.5, -4 + head * 0.5, 2.6 + this.sac * 3.4, 1.6 + this.sac * 3, 0, 0, TAU); ctx.fill();
     }
-    if (this.grand) {
+    const crest = this.grand ? 1 : this.F.genes.crest;
+    if (crest > 0.3) {
       ctx.strokeStyle = 'rgba(124,190,170,0.55)';
       ctx.beginPath();
-      for (let i = 0; i < 5; i++) { ctx.moveTo(-6 + i * 2.6, -11.4 - i * 0.2); ctx.quadraticCurveTo(-8 + i * 2.6, -16, -10 + i * 2.8, -17 - Math.sin(i * 1.2) * 2); }
+      for (let i = 0; i < 5; i++) { ctx.moveTo(-6 + i * 2.6, -11.4 - i * 0.2); ctx.quadraticCurveTo(-8 + i * 2.6, -12 - 4 * crest, -10 + i * 2.8, -12 - (5 + Math.sin(i * 1.2) * 2) * crest); }
       ctx.stroke();
     }
     // œil
@@ -398,12 +400,16 @@ class Strider {
     const { G } = F;
     this.F = F;
     this.dir = chance(0.5) ? 1 : -1;
-    this.s = rand(0.8, 1.12) * G.u;
+    this.s = rand(0.8, 1.12) * G.u * F.genes.size;
+    this.long = F.genes.stretch;
     this.x = this.dir > 0 ? -55 * this.s : G.W + 55 * this.s;
     this.y = G.hz + (G.H - G.hz) * rand(0.07, 0.12);
-    this.speed = rand(7.5, 11) * G.u;
-    this.legs = [[-26, 0.0, false], [-11, 0.5, true], [13, 0.25, false], [27, 0.75, true]].map(([off, phase, back]) => ({
-      off, phase, back, foot: this.x + off * this.s * this.dir, from: 0, to: 0, k: 1, lift: 0,
+    this.speed = rand(7.5, 11) * G.u * F.genes.tempo;
+    const stance = F.genes.legs === 6
+      ? [[-28, false], [-17, true], [-5, false], [8, true], [19, false], [30, true]]
+      : [[-26, false], [-11, true], [13, false], [27, true]];
+    this.legs = stance.map(([off, back]) => ({
+      off, back, foot: this.x + off * this.s * this.dir, from: 0, to: 0, k: 1, lift: 0,
     }));
     this.alert = 0;
     this.pauseIn = rand(7, 22);
@@ -427,7 +433,7 @@ class Strider {
       const rest = this.x + l.off * this.s * this.dir;
       if (l.k >= 1) {
         const lag = (rest - l.foot) * this.dir;
-        if (lag > 11 * this.s && busy + started < 1) { l.from = l.foot; l.to = rest + 12 * this.s * this.dir; l.k = 0; started++; }
+        if (lag > 11 * this.s && busy + started < (this.legs.length > 4 ? 2 : 1)) { l.from = l.foot; l.to = rest + 12 * this.s * this.dir; l.k = 0; started++; }
       } else {
         l.k = Math.min(1, l.k + dt / 0.75);
         l.foot = lerp(l.from, l.to, smooth(0, 1, l.k));
@@ -460,7 +466,7 @@ class Strider {
     ctx.bezierCurveTo(this.x + d * 7 * s, by + 8 * s, this.x - d * 11 * s, by + 8 * s, this.x - d * 21 * s, by + 2 * s);
     ctx.fill();
     const hx = this.x + d * (34 + this.neck * 4) * s;
-    const hy = by - (21 - this.neck * (this.neck > 0 ? 54 : 11)) * s;
+    const hy = by - (21 * this.long - this.neck * (this.neck > 0 ? 33 + 21 * this.long : 11)) * s;
     ctx.fillStyle = '#061615';
     taper(ctx, [this.x + d * 12 * s, by - 3 * s, this.x + d * 25 * s, by - 4 * s, hx - d * 12 * s, hy + (this.neck > 0.4 ? -14 : 10) * s, hx, hy], 6.5 * s, 2.6 * s, 12);
     ctx.beginPath(); ctx.ellipse(hx + d * 3 * s, hy, 5.8 * s, 2.7 * s, d * (0.25 + Math.max(0, this.neck) * 0.8), 0, TAU); ctx.fill();
@@ -547,12 +553,13 @@ class Grazer {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.scale(this.dir * s, s);
-    const N = 7;
+    const N = this.F.genes.segments;
+    const long = 44 * Math.sqrt(N / 7);
     const seg = [];
     for (let i = 0; i < N; i++) {
       const t = i / (N - 1);
       seg.push({
-        x: (t - 0.5) * 44 * (1 - c * 0.38),
+        x: (t - 0.5) * long * (1 - c * 0.38),
         y: -7 - Math.sin(t * Math.PI) * (8 + c * 7) - Math.sin(this.walk - i * 0.9) * 0.8,
         rx: 6 + Math.sin(t * Math.PI) * 3.4, ry: 5 + Math.sin(t * Math.PI) * 4,
       });
@@ -783,6 +790,11 @@ class Sleeper {
 
 const RARE = { veilleur: Watcher, raie: SkyRay, dormeur: Sleeper };
 
+// Ce qu'on retient d'un animal : longueurs rapportées à la largeur, la hauteur ou l'échelle.
+const SCALE = { x: 'w', drift: 'u', edge: 'w', y: 'h', base: 'h', s: 'u', r: 'u', speed: 'u', h: 'u', w: 'u', span: 'u' };
+const KEEP = new Set(['kind', 'name', 'dir', 'age', 'life', 'moveIn', 'fade', 'near', 'leaving', 'p', 'rate', 'seed', 'grand', 'size', 'timer',
+  'alert', 'pauseIn', 'neck', 'graze', 'left', 'pause', 'walk', 'head', 'done', 'moanIn', 'songIn', 'len', 'called', 'up', 'rippleIn']);
+
 // ───────────── Orchestration ─────────────
 export class Fauna {
   constructor(sim) {
@@ -791,6 +803,8 @@ export class Fauna {
     this.seen = {};
     this.rareIn = waitTime(220, 330);
     this.lastRare = null;
+    this.genes = { size: 1, tempo: 1, crest: 0, legs: 4, segments: 7, tendrils: 7, stretch: 1 };
+    this.mix = { swarm: 1, jelly: 1, frog: 1, shoal: 1 };
     this.clear();
     sim.on('thunder', () => this.alarm(0.8));
     sim.on('gust', (g) => g.strength > 0.3 && this.alarm(0.45));
@@ -802,8 +816,10 @@ export class Fauna {
     this.wait = { swarm: 5, jelly: waitTime(25, 70), frog: waitTime(6, 25), shoal: waitTime(8, 30), strider: waitTime(45, 120), grazer: waitTime(30, 100) };
   }
 
-  setWorld(G, flora, atmo) {
+  setWorld(G, flora, atmo, desc = this.desc) {
     this.G = G; this.flora = flora; this.atmo = atmo;
+    this.desc = desc;
+    this.genes = desc.genes; this.mix = desc.fauna;
     this.clear();
     // le monde était déjà habité avant que l'on regarde
     const s = this.spawnSwarm('lumes');
@@ -866,24 +882,25 @@ export class Fauna {
     for (const k in w) w[k] -= dt / calm;
     const windy = Math.abs(S.windX) > 0.5;
     if (w.swarm <= 0) {
-      const target = windy || S.rain > 0.4 ? 0 : Math.round(0.6 + S.after * 2.6 + S.bio * 1.2);
+      const target = windy || S.rain > 0.4 ? 0 : Math.round((0.6 + S.after * 2.6 + S.bio * 1.2) * this.mix.swarm);
       if (this.swarms.length < Math.min(4, target)) this.spawnSwarm();
       w.swarm = waitTime(7, 30 - S.after * 18);
     }
     if (w.jelly <= 0) {
-      if (this.jellies.length < 3 && !windy && S.rain < 0.25) {
+      const room = Math.max(1, Math.round(3 * this.mix.jelly));
+      if (this.jellies.length < room && !windy && S.rain < 0.25) {
         this.spawn('jelly');
-        if (chance(0.3) && this.jellies.length < 3) this.spawn('jelly');
+        if (chance(0.3) && this.jellies.length < room) this.spawn('jelly');
       }
-      w.jelly = waitTime(45, 120 - S.fog * 50);
+      w.jelly = waitTime(45, 120 - S.fog * 50) / this.mix.jelly;
     }
     if (w.frog <= 0) {
-      const target = Math.round(0.4 + S.after * 2.8 + (S.rain > 0.05 && S.rain < 0.7 ? 1.6 : 0) + S.humidity * 0.7);
+      const target = Math.round((0.4 + S.after * 2.8 + (S.rain > 0.05 && S.rain < 0.7 ? 1.6 : 0) + S.humidity * 0.7) * this.mix.frog);
       if (this.frogs.length < Math.min(4, target)) this.spawn('frog');
       w.frog = waitTime(6, 55 - S.after * 40);
     }
     if (w.shoal <= 0) {
-      if (this.shoals.length < 1 + Math.round(S.rain * 2)) this.spawn('shoal');
+      if (this.shoals.length < Math.round((1 + S.rain * 2) * this.mix.shoal)) this.spawn('shoal');
       w.shoal = waitTime(15, 75 - S.rain * 55);
     }
     if (w.strider <= 0 && !this.strider) {
@@ -937,6 +954,103 @@ export class Fauna {
     for (const j of this.jellies) if (j.near === near) j.draw(ctx, e);
   }
   drawBank(ctx, e) { this.grazer?.draw(ctx, e); }
+
+  // Photographie des animaux présents, indépendante de la taille de l'écran.
+  snapshot() {
+    if (!this.G) return null;
+    const { W, H, u } = this.G;
+    const pack = (c, extra = {}) => {
+      const out = { ...extra };
+      for (const [k, v] of Object.entries(c)) {
+        if (k in SCALE && Number.isFinite(v)) out[k] = v / (SCALE[k] === 'w' ? W : SCALE[k] === 'h' ? H : u);
+        else if (KEEP.has(k) && (Number.isFinite(v) || typeof v === 'boolean' || typeof v === 'string')) out[k] = v;
+      }
+      return out;
+    };
+    return {
+      wait: { ...this.wait },
+      swarms: this.swarms.map((s) => pack(s, { members: s.m.length })),
+      jellies: this.jellies.map((j) => pack(j)),
+      frogs: this.frogs.filter((c) => !c.dead && c.state !== 'dive' && c.perch).map((c) => pack(c, { perchId: c.perch.id })),
+      shoals: this.shoals.map((s) => pack(s)),
+      strider: this.strider ? pack(this.strider) : null,
+      grazer: this.grazer ? pack(this.grazer, { goalsAt: this.grazer.goals.map((x) => x / W) }) : null,
+      rare: this.rare ? pack(this.rare) : null,
+    };
+  }
+
+  // Après une courte absence, chacun a poursuivi sa route ; après une longue,
+  // les voyageurs sont partis et seules quelques mirelles sont restées, ailleurs.
+  restore(snap, away = 0) {
+    if (!snap || !this.G) return;
+    const { W, H, u } = this.G;
+    const unpack = (c, d) => {
+      for (const [k, v] of Object.entries(d)) {
+        if (k in SCALE) c[k] = v * (SCALE[k] === 'w' ? W : SCALE[k] === 'h' ? H : u);
+        else if (KEEP.has(k)) c[k] = v;
+      }
+      return c;
+    };
+    const long = away > 600;
+    this.clear();
+    if (!long) {
+      for (const k in this.wait) if (Number.isFinite(snap.wait?.[k])) this.wait[k] = Math.max(1, snap.wait[k] - away);
+    }
+    // les mirelles tiennent à leurs perchoirs
+    const frogs = (snap.frogs || []).slice(0, long ? (away < 4 * 3600 ? 2 : 1) : 6);
+    for (const d of frogs) {
+      const frog = new Mirelle(this, !!d.grand);
+      if (frog.dead) continue;
+      const perch = (!long && away < 45 && this.perches().find((p) => p.id === d.perchId)) || frog.perch;
+      unpack(frog, d);
+      Object.assign(frog, { perch, x: perch.x, y: perch.y, state: 'sit', k: 1, lift: 0, stretch: 0, alpha: 1, calls: 0 });
+      frog.age = long ? 0 : frog.age + away;
+      this.frogs.push(frog);
+    }
+    this.atmo.ripples = [];
+    if (long) {
+      if (this.sim.fauna > 0.3) this.spawn('shoal');
+      return;
+    }
+    const drift = (c, speed) => { c.x += (c.dir || 0) * speed * away; c.age += away; return c; };
+    for (const d of snap.swarms || []) {
+      if (!SWARM_KINDS[d.kind]) continue;
+      const s = unpack(new Swarm(this, d.kind), d);
+      s.age += away;
+      s.moveIn -= away;
+      s.m = s.m.slice(0, d.members || s.m.length);
+      for (const m of s.m) { m.x = s.x + rand(-28, 28) * u; m.y = s.y + rand(-22, 22) * u; }
+      if (s.age < s.life + 8) this.swarms.push(s);
+    }
+    for (const d of snap.jellies || []) this.jellies.push(drift(unpack(new Jelly(this), d), (d.speed || 0) * u));
+    for (const d of snap.shoals || []) this.shoals.push(drift(unpack(new Shoal(this), d), (d.speed || 0) * u));
+    if (snap.strider) {
+      const s = unpack(new Strider(this), snap.strider);
+      drift(s, s.alert > away ? 0 : s.speed * 0.9);
+      s.alert = Math.max(0, (s.alert || 0) - away);
+      for (const leg of s.legs) { leg.foot = s.x + leg.off * s.s * s.dir; leg.k = 1; leg.lift = 0; }
+      this.strider = s;
+    }
+    if (snap.grazer) {
+      const g = unpack(new Grazer(this), snap.grazer);
+      g.goals = (snap.grazer.goalsAt || []).map((x) => x * W);
+      g.edge = g.left ? -45 * u : W + 45 * u;
+      g.pause = Math.max(0, g.pause - away);
+      g.alert = Math.max(0, g.alert - away);
+      const ground = Math.min(this.G.groundY(clamp(g.x, 4, W - 4)), H - 20 * u);
+      g.y = ground + 13 * u;
+      if (g.goals.length) this.grazer = g;
+    }
+    const kind = snap.rare && RARE[snap.rare.name];
+    if (kind) {
+      const r = unpack(new kind(this), snap.rare);
+      r.name = snap.rare.name;
+      drift(r, r.speed || 0);
+      if (!r.dead) this.rare = r;
+    }
+    for (const key of ['jellies', 'shoals']) this[key] = this[key].filter((c) => !c.dead);
+    if (this.strider?.dead) this.strider = null;
+  }
 
   save() { return { seen: this.seen, rareIn: this.rareIn, lastRare: this.lastRare }; }
   load(d) {

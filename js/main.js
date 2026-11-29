@@ -1,9 +1,10 @@
 // Point d'entrée : boucle, mémoire du monde, gestes, interface et contraintes d'iOS.
-import { Sim } from './sim.js';
 import { World } from './world.js';
 import { NymAudio } from './audio.js';
 import { Clock } from './clock.js';
-import { clamp } from './util.js';
+import { clamp, rand } from './util.js';
+import { Sim, STATES } from './sim.js';
+import { describeWorld, newJourney, validJourney, travel, nightId, growthRate } from './journey.js';
 
 const KEY = 'nym.v1';
 const $ = (id) => document.getElementById(id);
@@ -32,15 +33,40 @@ const clock = new Clock();
 let entered = false;
 let resetting = false;
 
-// ── mémoire du monde ─────────────────────────────────────────────
-if (stored.sim && sim.restore(stored.sim)) {
-  const away = Math.max(0, (Date.now() - (stored.savedAt || Date.now())) / 1000);
-  sim.catchUp(away);
+// ── mémoire du voyage ────────────────────────────────────────────
+const params = new URLSearchParams(location.search);
+let journey = validJourney(stored.journey) ? stored.journey : newJourney();
+// ?monde=3 visite une escale sans rien enregistrer
+const preview = params.has('monde');
+if (preview) journey = { ...journey, index: Math.max(0, parseInt(params.get('monde'), 10) || 0), arrivedAt: Date.now(), growth: 0, stay: true };
+
+const away = Math.max(0, (Date.now() - (stored.savedAt || Date.now())) / 1000);
+const newMorning = !preview && !journey.stay && journey.night !== nightId();
+if (newMorning) journey = travel(journey);
+let destination = describeWorld(journey.seed, journey.index);
+world.setDestination(destination, journey.arrivedAt, journey.growth);
+// ce qui s'est passé depuis la dernière visite, à raconter une fois
+let news = null;
+
+if (newMorning) {
+  // on arrive au milieu de la vie de ce monde, pas à son commencement
+  sim.catchUp(rand(200, 2400));
+  world.fauna.load({ ...stored.fauna, rareIn: rand(150, 600) });
+} else {
+  if (!preview && stored.sim && sim.restore(stored.sim)) {
+    const rainedBefore = sim.rain > 0.15;
+    const log = sim.catchUp(away);
+    news = { away, rained: log.rained || rainedBefore, since: journey.growth };
+    // la végétation a continué de pousser pendant l'absence
+    journey.growth += Math.min(away, 24 * 3600) * growthRate(sim.wet);
+    world.growth = journey.growth;
+    world.savedPlants = stored.plants;
+    // mêmes animaux, même heure du monde
+    if (stored.scene) world.resume = { ...stored.scene, away };
+  }
   world.fauna.load(stored.fauna);
-  world.savedPlants = stored.plants;
 }
 
-const params = new URLSearchParams(location.search);
 // Mode d'essai : ?meteo=orage force un climat, ?faune=raie convoque une espèce.
 const FORCED = { calme: 'calm', brise: 'breeze', vent: 'wind', brume: 'mist', bruine: 'drizzle', pluie: 'rain', orage: 'storm' };
 if (FORCED[params.get('meteo')]) {
@@ -49,10 +75,10 @@ if (FORCED[params.get('meteo')]) {
 }
 
 function save() {
-  if (resetting) return;
+  if (resetting || preview) return;
   writeStore({
-    prefs, sim: sim.serialize(), fauna: world.fauna.save(),
-    plants: world.flora?.save(), savedAt: Date.now(),
+    prefs, journey, sim: sim.serialize(), fauna: world.fauna.save(),
+    plants: world.flora?.save(), scene: world.memory() || stored.scene, savedAt: Date.now(),
   });
 }
 
@@ -120,6 +146,101 @@ for (const el of document.querySelectorAll('[data-pref]')) {
   }
 }
 
+// ── d'un monde à l'autre ─────────────────────────────────────────
+let travelling = false;
+let arrivalTimer = 0;
+
+function describePanel() {
+  $('world-name').textContent = destination.name;
+  $('world-info').textContent = destination.home ? destination.character : `escale ${journey.index} · ${destination.character}`;
+  $('chk-stay').checked = journey.stay;
+}
+
+function announce() {
+  if (!entered || travelling) return;
+  const el = $('arrival');
+  $('arrival-step').textContent = destination.home ? 'premier monde' : `escale ${journey.index}`;
+  $('arrival-name').textContent = destination.name;
+  $('arrival-info').textContent = destination.character;
+  el.classList.add('show');
+  clearTimeout(arrivalTimer);
+  arrivalTimer = setTimeout(() => el.classList.remove('show'), 7500);
+  journey.seenArrival = true;
+  save();
+}
+
+// Le paysage se fond dans le noir, puis un autre monde apparaît.
+function depart(showNow) {
+  if (travelling) return;
+  travelling = true;
+  document.body.classList.add('voyage');
+  setTimeout(() => {
+    journey = travel(journey);
+    destination = describeWorld(journey.seed, journey.index);
+    sim.reset();
+    sim.rareRate = prefs.discreet ? 0.45 : 1;
+    world.setDestination(destination, journey.arrivedAt, 0);
+    sim.catchUp(rand(200, 2400));
+    world.fauna.rareIn = rand(150, 600);
+    resize(true);
+    describePanel();
+    document.body.classList.remove('voyage');
+    travelling = false;
+    save();
+    // à l'aube, l'annonce attend que quelqu'un touche l'écran
+    if (showNow) setTimeout(announce, 1800);
+  }, 2700);
+}
+
+function checkMorning(showNow) {
+  if (!preview && !journey.stay && journey.night !== nightId()) {
+    depart(showNow);
+    return true;
+  }
+  return false;
+}
+
+$('chk-stay').addEventListener('change', () => {
+  journey.stay = $('chk-stay').checked;
+  // en reprenant la route, le départ se fera au prochain matin
+  if (!journey.stay) journey.night = nightId();
+  save();
+});
+
+let armedTravel = 0;
+function disarmTravel() {
+  clearTimeout(armedTravel);
+  armedTravel = 0;
+  $('btn-travel').textContent = 'Partir maintenant vers un autre monde';
+}
+$('btn-travel').addEventListener('click', () => {
+  if (!armedTravel) {
+    $('btn-travel').textContent = 'Sans retour possible : confirmer';
+    armedTravel = setTimeout(disarmTravel, 4000);
+    return;
+  }
+  disarmTravel();
+  openPanel(false);
+  depart(true);
+});
+
+// Une phrase discrète au retour : le monde a continué sans vous.
+function tellNews() {
+  const n = news;
+  news = null;
+  if (!n || n.away < 600 || !world.flora) return false;
+  const hours = Math.floor(n.away / 3600), minutes = Math.floor((n.away % 3600) / 60);
+  const span = hours >= 48 ? `${Math.floor(hours / 24)} jours` : hours ? `${hours} h ${String(minutes).padStart(2, '0')}` : `${minutes} min`;
+  const parts = [];
+  if (n.rained) parts.push('il a plu');
+  const born = world.flora.sproutsAt(journey.growth) - world.flora.sproutsAt(n.since);
+  if (born > 0) parts.push(born > 1 ? `${born} pousses ont percé` : 'une pousse a percé');
+  else if (journey.growth - n.since > 0.5 && n.since < 40) parts.push('la végétation s’est étoffée');
+  parts.push(`à présent : ${STATES[sim.state].label}`);
+  toast(`En votre absence (${span})\n${parts.join(' · ')}`, 8000);
+  return true;
+}
+
 // ── maintien de l'écran allumé ───────────────────────────────────
 let lock = null;
 let lockPending = false;
@@ -159,7 +280,7 @@ function openPanel(open) {
   panel.classList.toggle('open', open);
   panel.inert = !open;
   document.body.classList.toggle('panel-open', open);
-  if (!open) { disarmReset(); stir(); }
+  if (!open) { disarmReset(); disarmTravel(); stir(); }
 }
 let toastTimer = 0;
 function toast(msg, ms = 2600) {
@@ -183,7 +304,7 @@ let armed = 0;
 function disarmReset() {
   clearTimeout(armed);
   armed = 0;
-  $('btn-reset').textContent = 'Réinitialiser le monde';
+  $('btn-reset').textContent = 'Tout recommencer depuis NYM';
 }
 $('btn-reset').addEventListener('click', () => {
   if (!armed) {
@@ -202,6 +323,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (!entered || !ev.isPrimary) return;
   audio.resume();
   wake();
+  if (!journey.seenArrival) announce();
   canvas.setPointerCapture?.(ev.pointerId);
   touch = { x: ev.clientX, y: ev.clientY, t: performance.now(), mode: 'tap' };
   touch.hold = setTimeout(() => {
@@ -268,10 +390,25 @@ function enter(withSound) {
   wake();
   stir();
   save();
-  setTimeout(() => toast('Touchez le paysage pour voir l’heure.', 3800), 2400);
+  if (!journey.seenArrival) setTimeout(announce, 2400);
+  else {
+    setTimeout(() => {
+      if (!tellNews() && !returning) toast('Touchez le paysage pour voir l’heure.', 3800);
+    }, 2400);
+  }
 }
 $('btn-enter').addEventListener('click', () => enter(true));
 $('btn-silent').addEventListener('click', () => enter(false));
+
+const returning = !!stored.savedAt && !preview;
+if (returning) {
+  $('entry-title').textContent = destination.name;
+  $('entry-tag').textContent = newMorning ? 'un nouveau matin, un autre monde' : 'le monde a continué sans vous';
+  $('btn-enter').textContent = 'Revenir';
+  $('btn-silent').textContent = 'revenir en silence';
+}
+// demande au navigateur de ne pas effacer la mémoire du monde
+navigator.storage?.persist?.().catch(() => {});
 
 const standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -294,6 +431,7 @@ let raf = 0;
 let last = 0;
 let saveIn = 10;
 let audioIn = 0;
+let morningIn = 15;
 
 function draw(dt) {
   world.render(dt);
@@ -302,6 +440,10 @@ function draw(dt) {
 
 function tick(dt) {
   sim.update(dt, 1);
+  journey.growth += dt * growthRate(sim.wet);
+  world.growth = journey.growth;
+  morningIn -= dt;
+  if (morningIn <= 0) { morningIn = 20; checkMorning(false); }
   audioIn += dt;
   if (audioIn >= 0.05) { audio.update(sim, world.fauna, audioIn); audioIn = 0; }
   draw(dt);
@@ -351,12 +493,21 @@ function awaken() {
   const away = (Date.now() - hiddenAt) / 1000;
   hiddenAt = 0;
   // Rien ne tournait pendant l'absence : on estime ce que le climat est devenu.
-  if (away > 3) {
-    sim.catchUp(away);
-    if (away > 90 && world.flora) {
-      world.fauna.setWorld(world.G, world.flora, world.atmo);
-      world.atmo.drops = []; world.atmo.drips = []; world.atmo.spores = []; world.atmo.ripples = [];
+  const moved = checkMorning(true);
+  if (!moved && away > 3) {
+    const since = journey.growth;
+    const rainedBefore = sim.rain > 0.15;
+    const log = sim.catchUp(away);
+    journey.growth += Math.min(away, 24 * 3600) * growthRate(sim.wet);
+    world.growth = journey.growth;
+    if (entered) news = { away, rained: log.rained || rainedBefore, since };
+    if (world.flora) {
+      world.fauna.restore(world.fauna.snapshot(), away);
+      world.atmo.drips = []; world.atmo.spores = [];
+      world.atmo.prime(sim);
+      world.flora.setGrowth(journey.growth);
     }
+    setTimeout(tellNews, 900);
   }
   resize();
   last = performance.now();
@@ -373,6 +524,7 @@ document.addEventListener('touchend', () => { if (entered && prefs.sound) audio.
 // ── démarrage ────────────────────────────────────────────────────
 apply();
 syncPanel();
+describePanel();
 panel.inert = true;
 resize(true);
 for (const name of (params.get('faune') || '').split(',')) if (name) world.fauna.spawn(name);
@@ -388,7 +540,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 if (params.has('debug')) {
   window.NYM = {
-    sim, world, audio, clock, prefs, setPref,
+    sim, world, audio, clock, prefs, setPref, depart,
+    get journey() { return journey; },
     step(seconds) { for (let i = 0; i < seconds * 20; i++) { sim.update(0.05); draw(0.05); } },
   };
 }

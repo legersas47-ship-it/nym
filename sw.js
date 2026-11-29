@@ -1,9 +1,9 @@
 // Hors ligne : on tente le réseau (pour recevoir les mises à jour), sinon la copie locale.
-const CACHE = 'nym-v1';
+const CACHE = 'nym-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/util.js', 'js/sim.js', 'js/world.js', 'js/scene.js', 'js/flora.js',
-  'js/atmosphere.js', 'js/fauna.js', 'js/audio.js', 'js/clock.js',
+  'js/atmosphere.js', 'js/fauna.js', 'js/audio.js', 'js/clock.js', 'js/theme.js', 'js/journey.js', 'js/sky.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

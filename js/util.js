@@ -1,4 +1,6 @@
 // Outils communs : aléa, bruit, couleurs, sprites de lueur.
+import { mapRGB } from './theme.js';
+
 export const TAU = Math.PI * 2;
 export const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -61,10 +63,12 @@ export function makeCanvas(w, h) {
 }
 
 const glowCache = new Map();
-export function glowSprite(color) {
-  const key = color.join(',');
+export const clearGlow = () => glowCache.clear();
+export function glowSprite(color, raw = false) {
+  const key = color.join(',') + (raw ? '!' : '');
   let c = glowCache.get(key);
   if (c) return c;
+  if (!raw) color = mapRGB(color);
   c = makeCanvas(64, 64);
   const g = c.getContext('2d');
   const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -85,7 +89,7 @@ export function glow(ctx, color, x, y, rx, alpha, ry = rx) {
   const prevA = ctx.globalAlpha;
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = Math.min(1, alpha) * prevA;
-  ctx.drawImage(glowSprite(color), x - rx, y - ry, rx * 2, ry * 2);
+  ctx.drawImage(glowSprite(color, ctx.__raw), x - rx, y - ry, rx * 2, ry * 2);
   ctx.globalAlpha = prevA;
   ctx.globalCompositeOperation = prevOp;
 }

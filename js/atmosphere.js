@@ -1,8 +1,10 @@
 // Eau, reflets, ondulations, nuages, brume, pluie, gouttes, spores et éclairs.
 import { TAU, clamp, lerp, mulberry32, noise1, rgba, glow, makeCanvas, rand, chance, smooth } from './util.js';
+import { mapRGB } from './theme.js';
 
 // Bruit fractal raccordable horizontalement, avec enveloppe verticale douce.
 function noiseTexture(w, h, color, seed, sharp = 1.4) {
+  color = mapRGB(color);
   const c = makeCanvas(w, h);
   const g = c.getContext('2d');
   const img = g.createImageData(w, h);
@@ -50,6 +52,7 @@ export class Atmosphere {
     this.bolt = null;
     this.flashX = 0.5;
     this.resonance = null;
+    this.moon = { x: G.W * 0.7, k: 1 };
     const R = mulberry32(404);
     const { W, u, hz, H } = G;
     this.twinkles = Array.from({ length: 26 }, () => ({ x: R() * W, y: R() * R() * hz * 0.75, s: 0.6 + R() * 0.9, f: 0.3 + R(), p: R() * TAU }));
@@ -145,8 +148,8 @@ export class Atmosphere {
     ctx.fillRect(0, hz, W, H - hz);
 
     // reflet brisé de la lune
-    const mx = W * (this.G.land ? 0.72 : 0.70);
-    const clear = (1 - sim.cloud * 0.9) * glowMul;
+    const mx = this.moon.x;
+    const clear = (1 - sim.cloud * 0.9) * glowMul * this.moon.k;
     ctx.lineCap = 'round';
     for (const g of this.glints) {
       const gy = hz + 3 + g.d * (H - hz) * 0.8;
@@ -276,9 +279,19 @@ export class Atmosphere {
     };
   }
 
+  rainTarget(sim) {
+    const { W, H } = this.G;
+    return Math.round(Math.pow(sim.rain, 1.25) * 460 * this.quality * clamp((W * H) / 330000, 0.8, 1.8));
+  }
+
+  // S'il pleuvait déjà, la pluie est là dès la première image.
+  prime(sim) {
+    this.drops = Array.from({ length: this.rainTarget(sim) }, () => this.spawnDrop(true));
+  }
+
   updateRain(ctx, sim, dt) {
-    const { W, H, u } = this.G;
-    const target = Math.round(Math.pow(sim.rain, 1.25) * 460 * this.quality * clamp((W * H) / 330000, 0.8, 1.8));
+    const { H } = this.G;
+    const target = this.rainTarget(sim);
     // les premières gouttes arrivent une à une
     for (let i = 0; i < 6 && this.drops.length < target; i++) this.drops.push(this.spawnDrop(false));
     const slant = sim.windX * 0.34;

@@ -13,7 +13,7 @@ export const STATES = {
 };
 
 // La pluie devient d'autant plus probable que l'air est chargé d'humidité.
-function nextState(s, h, wet) {
+function nextState(s, h, wet, bias) {
   const T = {
     calm:    [['breeze', 4], ['mist', 1.2 + h * 2 + wet * 2], ['drizzle', 0.4 + h * 2.2]],
     breeze:  [['calm', 3.5], ['wind', 1.6], ['drizzle', 0.7 + h * 2], ['mist', 0.5]],
@@ -23,7 +23,7 @@ function nextState(s, h, wet) {
     rain:    [['drizzle', 5], ['storm', 0.9]],
     storm:   [['rain', 2.4], ['drizzle', 2.2]],
   };
-  return weighted(T[s]);
+  return weighted(T[s].map(([k, w]) => [k, w * (bias[k] || 1)]));
 }
 
 const duration = (s) => {
@@ -35,6 +35,7 @@ const duration = (s) => {
 export class Sim {
   constructor() {
     this.listeners = {};
+    this.bias = {}; // tempérament climatique du monde visité
     this.reset();
   }
 
@@ -68,7 +69,7 @@ export class Sim {
   climate(dt) {
     this.t += dt;
     this.remaining -= dt;
-    if (this.remaining <= 0) this.setState(nextState(this.state, this.humidity, this.wet));
+    if (this.remaining <= 0) this.setState(nextState(this.state, this.humidity, this.wet, this.bias));
     const T = STATES[this.state];
     this.rain = approach(this.rain, T.rain, T.rain > this.rain ? 32 : 26, dt);
     if (this.rain < 0.004 && T.rain === 0) this.rain = 0;
@@ -185,7 +186,7 @@ export class Sim {
   }
 
   serialize() {
-    const keys = ['t', 'state', 'remaining', 'rain', 'wind', 'cloud', 'fog', 'storm', 'wet', 'humidity', 'water'];
+    const keys = ['t', 'state', 'remaining', 'rain', 'wind', 'cloud', 'fog', 'storm', 'wet', 'humidity', 'water', 'windX', 'dir'];
     return Object.fromEntries(keys.map((k) => [k, this[k]]));
   }
 

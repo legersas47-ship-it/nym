@@ -22,8 +22,8 @@
 
   <div id="entry">
     <div class="entry-inner">
-      <h1>NYM</h1>
-      <p class="tag">une fenêtre sur un monde vivant</p>
+      <h1 id="entry-title">NYM</h1>
+      <p class="tag" id="entry-tag">une fenêtre sur un monde vivant</p>
       <button id="btn-enter" type="button">Entrer</button>
       <button id="btn-silent" type="button" class="link">entrer en silence</button>
       <p id="install-hint" class="hint" hidden>Pour le plein écran : bouton Partager de Safari, puis « Sur l’écran d’accueil ».</p>
@@ -47,6 +47,10 @@
       </button>
     </header>
     <div class="scroll">
+      <div class="place"><strong id="world-name">NYM</strong><small id="world-info"></small></div>
+      <label class="row"><span>Rester sur ce monde<small>Sinon, un autre vous attend chaque matin (dès 5 h)</small></span><input type="checkbox" role="switch" id="chk-stay"></label>
+      <button id="btn-travel" type="button" class="action">Partir maintenant vers un autre monde</button>
+      <hr>
       <label class="row"><span>Son</span><input type="checkbox" role="switch" data-pref="sound"></label>
       <label class="range"><span>Volume</span><input type="range" min="0" max="100" data-pref="volume"></label>
       <label class="range"><span>Intensité de l’ambiance</span><input type="range" min="0" max="100" data-pref="ambience"></label>
@@ -68,9 +72,15 @@
       <hr>
       <p class="help">Glissez verticalement sur la moitié gauche pour la lumière, sur la droite pour le volume. Un appui long ouvre ce panneau.</p>
       <button id="btn-hide" type="button" class="action">Masquer les commandes</button>
-      <button id="btn-reset" type="button" class="action subtle">Réinitialiser le monde</button>
+      <button id="btn-reset" type="button" class="action subtle">Tout recommencer depuis NYM</button>
     </div>
   </section>
+
+  <div id="arrival" aria-live="polite">
+    <small id="arrival-step"></small>
+    <strong id="arrival-name"></strong>
+    <span id="arrival-info"></span>
+  </div>
 
   <div id="toast" role="status"></div>
   <noscript>NYM a besoin de JavaScript.</noscript>

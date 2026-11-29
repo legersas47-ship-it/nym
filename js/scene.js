@@ -1,13 +1,13 @@
 // Décor fixe : ciel, astres, reliefs lointains, arbres à racines, berges.
 // Chaque plan est peint une fois dans son propre canvas, puis recomposé à chaque image.
 import { TAU, clamp, lerp, mulberry32, noise1, rgba, mix, makeCanvas, taper, bezierPoint, glow } from './util.js';
+import { instrument } from './theme.js';
 
-const SEED = 7321; // le paysage est toujours le même : on revient dans un lieu connu.
 const HAZE = [36, 76, 77];
 
-export function createGeometry(W, H) {
+export function createGeometry(W, H, desc) {
   const u = clamp(Math.sqrt(W * H) / 574, 0.6, 2.2);
-  const hz = Math.round(H * (W > H ? 0.57 : 0.535));
+  const hz = Math.round(H * ((W > H ? 0.57 : 0.535) + desc.horizonShift));
   const land = W > H;
   // Ligne de crête des deux berges du premier plan.
   const leftBank = (x) => {
@@ -18,7 +18,10 @@ export function createGeometry(W, H) {
     const t = (W - x) / (W * 0.52);
     return t > 1 ? H * 2 : H * (0.868 + 0.155 * Math.pow(clamp(t), 1.5)) + noise1(x / (19 * u) + 40) * 4 * u;
   };
-  const groundY = (x) => Math.min(leftBank(x), rightBank(x), H + 40);
+  // un monde peut être le miroir d'un autre : on retourne alors tout le relief
+  const flip = (x) => (desc.mirror ? W - x : x);
+  const baseGround = (x) => Math.min(leftBank(x), rightBank(x), H + 40);
+  const groundY = (x) => baseGround(flip(x));
   // Échelle de perspective sur l'eau : 0 à l'horizon, 1 au bas de l'écran.
   const depth = (y) => clamp((y - hz) / (H - hz));
 
@@ -30,12 +33,18 @@ export function createGeometry(W, H) {
     { x: W * 0.87, y: hz + (H - hz) * 0.205, r: 16 * u, shelter: true },
     { x: W * 0.46, y: hz + (H - hz) * 0.58, r: 14 * u, shelter: false },
   ];
-  return { W, H, u, hz, land, leftBank, rightBank, groundY, depth, rocks };
+  const J = mulberry32(desc.seed + 12);
+  for (const k of rocks) {
+    if (!desc.home) { k.x += (J() - 0.5) * W * 0.09; k.r *= 0.75 + J() * 0.55; }
+    k.x = flip(k.x);
+  }
+  return { W, H, u, hz, land, leftBank, rightBank, baseGround, groundY, flip, depth, rocks };
 }
 
 function layer(G, dpr) {
   const c = makeCanvas(G.W * dpr, G.H * dpr);
   const g = c.getContext('2d');
+  instrument(g);
   g.scale(dpr, dpr);
   return [c, g];
 }
@@ -79,59 +88,6 @@ function paintSky(g, G, R) {
     g.fillStyle = rgba([205, 230, 228], a);
     g.beginPath(); g.arc(x, y, s * 0.7, 0, TAU); g.fill();
   }
-
-  paintMoon(g, W * (G.land ? 0.72 : 0.70), hz * (G.land ? 0.27 : 0.365), 43 * u, R);
-  paintSmallMoon(g, W * 0.19, hz * 0.13, 9 * u);
-}
-
-function paintMoon(g, x, y, r, R) {
-  glow(g, [92, 150, 148], x, y, r * 5.2, 0.17);
-  glow(g, [160, 205, 196], x, y, r * 2.1, 0.19);
-  g.save();
-  g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
-  const body = g.createRadialGradient(x - r * 0.45, y - r * 0.5, r * 0.1, x, y, r * 1.1);
-  body.addColorStop(0, '#c4dccd');
-  body.addColorStop(0.55, '#759b94');
-  body.addColorStop(1, '#274a4d');
-  g.fillStyle = body;
-  g.fillRect(x - r, y - r, r * 2, r * 2);
-  for (let i = 0; i < 150; i++) {
-    const a = R() * TAU, d = Math.sqrt(R()) * r;
-    g.fillStyle = rgba(R() < 0.6 ? [18, 44, 48] : [196, 214, 202], 0.03 + R() * 0.07);
-    g.beginPath();
-    g.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.9, R() * R() * r * 0.24 + 0.6, R() * R() * r * 0.15 + 0.6, R() * TAU, 0, TAU);
-    g.fill();
-  }
-  // bandes nuageuses du corps céleste
-  for (let i = 0; i < 9; i++) {
-    g.strokeStyle = rgba([14, 38, 43], 0.06 + R() * 0.09);
-    g.lineWidth = 1 + R() * r * 0.11;
-    const yy = y - r + R() * r * 2;
-    g.beginPath();
-    g.moveTo(x - r, yy);
-    g.quadraticCurveTo(x, yy + r * 0.28, x + r, yy - r * 0.06);
-    g.stroke();
-  }
-  // ombre du terminateur
-  const sh = g.createRadialGradient(x - r * 0.55, y - r * 0.55, r * 0.55, x - r * 0.2, y - r * 0.2, r * 1.75);
-  sh.addColorStop(0, 'rgba(4,16,21,0)');
-  sh.addColorStop(1, 'rgba(4,16,21,0.96)');
-  g.fillStyle = sh;
-  g.fillRect(x - r, y - r, r * 2, r * 2);
-  g.restore();
-}
-
-function paintSmallMoon(g, x, y, r) {
-  glow(g, [130, 180, 178], x, y, r * 3.6, 0.2);
-  const off = makeCanvas(r * 8, r * 8);
-  const o = off.getContext('2d');
-  o.fillStyle = '#9cc0b9';
-  o.beginPath(); o.arc(r * 4, r * 4, r * 3, 0, TAU); o.fill();
-  o.globalCompositeOperation = 'destination-out';
-  o.beginPath(); o.arc(r * 5.1, r * 3.2, r * 3, 0, TAU); o.fill();
-  g.globalAlpha = 0.72;
-  g.drawImage(off, x - r * 4 / 3, y - r * 4 / 3, (r * 8) / 3, (r * 8) / 3);
-  g.globalAlpha = 1;
 }
 
 // ───────────────────────── arrière-plan ─────────────────────────
@@ -231,23 +187,115 @@ function hazeBand(g, G, y0, y1, color, a) {
   g.restore();
 }
 
-function paintFar(g, G, R) {
-  const { W, u, hz } = G;
-  ridge(g, G, hz - 18 * u, 74 * u, 150, [29, 66, 69], 2.2, 0);
-  giant(g, G, R, W * 0.52, hz - 14 * u, 128 * u, 36 * u, [31, 69, 72]);
-  giant(g, G, R, W * 0.61, hz - 20 * u, 74 * u, 23 * u, [34, 73, 76]);
-  giant(g, G, R, W * 0.30, hz - 10 * u, 178 * u, 55 * u, [24, 59, 63]);
-  if (G.land) {
-    giant(g, G, R, W * 0.43, hz - 12 * u, 96 * u, 31 * u, [20, 49, 52]);
-    giant(g, G, R, W * 0.66, hz - 8 * u, 150 * u, 52 * u, [18, 45, 48]);
+// Aiguilles minérales élancées.
+function spire(g, G, R, x, height, width, color) {
+  const { u, hz } = G;
+  const lean = (R() - 0.5) * width * 1.4;
+  g.fillStyle = rgba(color);
+  g.beginPath();
+  g.moveTo(x - width, hz + 3);
+  const n = 9;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    g.lineTo(x - width * Math.pow(1 - t, 1.5) + lean * t + (R() - 0.5) * width * 0.28 * (1 - t), hz - height * t);
   }
-  hazeBand(g, G, hz - 130 * u, hz, HAZE, 0.78);
-  arch(g, G, W * 0.80, [18, 49, 53]);
-  giant(g, G, R, W * 0.15, hz, 232 * u, 68 * u, [14, 42, 46]);
-  ridge(g, G, hz - 5 * u, 34 * u, 66, [15, 43, 45], 8.4, 5);
-  giant(g, G, R, W * 0.965, hz, 150 * u, 40 * u, [12, 37, 41]);
+  for (let i = n - 1; i >= 0; i--) {
+    const t = i / n;
+    g.lineTo(x + width * Math.pow(1 - t, 1.7) + lean * t + (R() - 0.5) * width * 0.28 * (1 - t), hz - height * t);
+  }
+  g.closePath();
+  g.fill();
+  g.strokeStyle = rgba(mix(color, [130, 180, 172], 0.45), 0.4);
+  g.lineWidth = 0.8 * u;
+  g.beginPath(); g.moveTo(x + width * 0.55, hz - height * 0.2); g.quadraticCurveTo(x + width * 0.2 + lean * 0.5, hz - height * 0.55, x + lean, hz - height); g.stroke();
+  if (R() < 0.55) glow(g, [120, 224, 200], x + lean, hz - height, 5 * u, 0.55);
+}
+
+// Outres géantes sur pédoncule.
+function dome(g, G, R, x, height, radius, color) {
+  const { u, hz } = G;
+  const lean = (R() - 0.5) * radius;
+  const cx = x + lean, cy = hz - height;
+  g.fillStyle = rgba(color);
+  taper(g, [x, hz + 3, x - lean, hz - height * 0.4, cx + lean * 0.6, hz - height * 0.7, cx, cy], radius * 0.42, radius * 0.18, 18, (i) => noise1(i * 0.8 + x));
+  g.beginPath();
+  g.moveTo(cx - radius, cy + radius * 0.2);
+  g.bezierCurveTo(cx - radius * 1.1, cy - radius * 1.25, cx + radius * 1.1, cy - radius * 1.25, cx + radius, cy + radius * 0.2);
+  g.bezierCurveTo(cx + radius * 0.45, cy - radius * 0.06, cx - radius * 0.45, cy - radius * 0.06, cx - radius, cy + radius * 0.2);
+  g.fill();
+  g.strokeStyle = rgba(mix(color, [130, 185, 174], 0.4), 0.34);
+  g.lineWidth = 0.8 * u;
+  for (let i = -3; i <= 3; i++) {
+    g.beginPath(); g.moveTo(cx + i * radius * 0.04, cy - radius * 0.74);
+    g.quadraticCurveTo(cx + i * radius * 0.34, cy - radius * 0.58, cx + i * radius * 0.28, cy + radius * 0.04);
+    g.stroke();
+  }
+  for (let i = 0; i < 5; i++) glow(g, [130, 230, 196], cx + (R() - 0.5) * radius * 1.6, cy + radius * 0.06, (2 + R() * 3) * u, 0.4);
+}
+
+function archAt(g, G, x, scale, color) {
+  const { hz } = G;
+  g.save();
+  g.translate(x, hz);
+  g.scale(scale, scale);
+  g.translate(-x, -hz);
+  arch(g, G, x, color);
+  g.restore();
+}
+
+const HORIZON_PAINTERS = {
+  ombelles(g, G, R) {
+    const { W, u, hz } = G;
+    giant(g, G, R, W * 0.52, hz - 14 * u, 128 * u, 36 * u, [31, 69, 72]);
+    giant(g, G, R, W * 0.61, hz - 20 * u, 74 * u, 23 * u, [34, 73, 76]);
+    giant(g, G, R, W * 0.30, hz - 10 * u, 178 * u, 55 * u, [24, 59, 63]);
+    if (G.land) {
+      giant(g, G, R, W * 0.43, hz - 12 * u, 96 * u, 31 * u, [29, 66, 69]);
+      giant(g, G, R, W * 0.66, hz - 8 * u, 150 * u, 52 * u, [24, 59, 63]);
+    }
+    hazeBand(g, G, hz - 130 * u, hz, HAZE, 0.78);
+    arch(g, G, W * 0.80, [18, 49, 53]);
+    giant(g, G, R, W * 0.15, hz, 232 * u, 68 * u, [14, 42, 46]);
+    giant(g, G, R, W * 0.965, hz, 150 * u, 40 * u, [12, 37, 41]);
+  },
+  aiguilles(g, G, R) {
+    const { W, u, hz } = G;
+    for (let i = 0; i < 9; i++) spire(g, G, R, W * (0.12 + R() * 0.8), (50 + R() * 120) * u, (7 + R() * 14) * u, [31, 69, 72]);
+    hazeBand(g, G, hz - 150 * u, hz, HAZE, 0.75);
+    const x0 = W * (0.18 + R() * 0.2);
+    spire(g, G, R, x0, (200 + R() * 110) * u, 28 * u, [15, 44, 48]);
+    spire(g, G, R, x0 + 38 * u, (90 + R() * 80) * u, 18 * u, [14, 41, 45]);
+    spire(g, G, R, W * (0.68 + R() * 0.2), (140 + R() * 130) * u, 24 * u, [16, 46, 50]);
+  },
+  domes(g, G, R) {
+    const { W, u, hz } = G;
+    for (let i = 0; i < 7; i++) dome(g, G, R, W * (0.08 + R() * 0.86), (28 + R() * 90) * u, (12 + R() * 24) * u, [31, 69, 72]);
+    hazeBand(g, G, hz - 130 * u, hz, HAZE, 0.74);
+    dome(g, G, R, W * (0.2 + R() * 0.2), (150 + R() * 90) * u, (52 + R() * 24) * u, [15, 44, 48]);
+    dome(g, G, R, W * (0.66 + R() * 0.24), (80 + R() * 80) * u, (32 + R() * 24) * u, [14, 41, 45]);
+  },
+  arches(g, G, R) {
+    const { W, u, hz } = G;
+    for (let i = 0; i < 5; i++) archAt(g, G, W * (0.1 + R() * 0.85), 0.35 + R() * 0.5, [31, 69, 72]);
+    hazeBand(g, G, hz - 130 * u, hz, HAZE, 0.74);
+    archAt(g, G, W * (0.28 + R() * 0.16), 1.55 + R() * 0.5, [16, 46, 50]);
+    archAt(g, G, W * (0.76 + R() * 0.16), 0.9 + R() * 0.35, [14, 41, 45]);
+  },
+  // les îles elles-mêmes dérivent : elles sont animées par le ciel
+  flottants(g, G, R) {
+    const { W, u, hz } = G;
+    for (let i = 0; i < 6; i++) spire(g, G, R, W * R(), (18 + R() * 46) * u, (12 + R() * 22) * u, [29, 66, 69]);
+    hazeBand(g, G, hz - 80 * u, hz, HAZE, 0.7);
+  },
+};
+
+function paintFar(g, G, R, desc) {
+  const { W, u, hz } = G;
+  ridge(g, G, hz - 18 * u, (desc.home ? 74 : 34 + R() * 90) * u, desc.home ? 150 : 90 + R() * 160, [29, 66, 69], desc.home ? 2.2 : R() * 40, 0);
+  HORIZON_PAINTERS[desc.horizon](g, G, R);
+  ridge(g, G, hz - 5 * u, 34 * u, 66, [15, 43, 45], desc.home ? 8.4 : R() * 40, 5);
   hazeBand(g, G, hz - 64 * u, hz, HAZE, 0.62);
-  ridge(g, G, hz + 1, 15 * u, 38, [8, 28, 29], 15.7, 7);
+  ridge(g, G, hz + 1, 15 * u, 38, [8, 28, 29], desc.home ? 15.7 : R() * 40, 7);
   hazeBand(g, G, hz - 20 * u, hz + 2, HAZE, 0.24);
   // minuscules lueurs lointaines
   for (let i = 0; i < 34; i++) {
@@ -400,15 +448,76 @@ export function paintRock(g, G, R, k) {
   }
 }
 
-function paintMid(g, G, R) {
+// Arbres à outres : colonnes charnues couronnées de cloches sombres.
+function bulbTree(g, G, R, o) {
+  const { u } = G;
+  const { x, base, h, w, dir, color } = o;
+  const stalks = [[0, 1, 1], [dir * 0.2, 0.68, 0.62], [-dir * 0.09, 0.46, 0.46], [dir * 0.34, 0.37, 0.34]]
+    .map(([off, tall, thick]) => [off + (R() - 0.5) * 0.1, tall * (0.82 + R() * 0.3), thick]);
+  for (let i = 0; i < o.roots; i++) {
+    const s = i % 2 ? 1 : -1;
+    const spread = (0.4 + R() * 1.2) * w * s;
+    limb(g, G, [x, base - h * 0.1, x + spread * 0.5, base - h * 0.1, x + spread, base - h * 0.05, x + spread * 1.3, base + (R() - 0.2) * 14 * u], w * (0.16 + R() * 0.14), w * 0.04, color, i * 2.3, false);
+  }
+  stalks.forEach(([off, tall, thick], i) => {
+    const tx = x + off * h + dir * h * 0.1 * tall, ty = base - h * tall;
+    limb(g, G, [x + off * w, base, x - dir * w * 0.8, base - h * tall * 0.4, tx - dir * w * 0.2, ty + h * tall * 0.3, tx, ty], w * 0.62 * thick, w * 0.2 * thick, color, i * 5 + 2);
+    const r = w * (1.15 + R() * 0.55) * thick;
+    const tilt = (R() - 0.5) * 0.45;
+    const tall2 = 0.75 + R() * 0.55;
+    foliage(g, G, R, tx, ty, r * 1.05, r * 0.5, 130, mix(color, HAZE, 0.32));
+    g.save();
+    g.translate(tx, ty);
+    g.rotate(tilt);
+    // outre translucide au bord festonné, plus claire vers le bas
+    const bell = () => {
+      g.beginPath();
+      g.moveTo(-r, r * 0.34);
+      g.bezierCurveTo(-r * 0.98, -r * 0.72 * tall2, -r * 0.34, -r * 1.12 * tall2, r * 0.06, -r * 1.02 * tall2);
+      g.bezierCurveTo(r * 0.62, -r * 0.92 * tall2, r * 1.03, -r * 0.42 * tall2, r, r * 0.34);
+      for (let k = 5; k >= 0; k--) {
+        const ex = -r + (k / 6) * r * 2;
+        g.quadraticCurveTo(ex + r / 6, -r * 0.08 + R() * r * 0.2, ex, r * (0.2 + R() * 0.24));
+      }
+      g.closePath();
+    };
+    const skin = g.createLinearGradient(0, -r * tall2, 0, r * 0.4);
+    skin.addColorStop(0, rgba(color, 0.98));
+    skin.addColorStop(0.6, rgba(mix(color, HAZE, 0.3), 0.9));
+    skin.addColorStop(1, rgba(mix(color, [44, 108, 98], 0.55), 0.74));
+    bell();
+    g.fillStyle = skin;
+    g.fill();
+    g.lineWidth = 0.6 * u;
+    for (let k = -4; k <= 4; k++) {
+      g.strokeStyle = rgba([66, 128, 112], 0.1 + R() * 0.16);
+      g.beginPath(); g.moveTo(r * 0.05, -r * 0.96 * tall2);
+      g.quadraticCurveTo(k * r * 0.27, -r * 0.62 * tall2, k * r * 0.215, r * 0.2);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(112,170,158,0.28)';
+    g.lineWidth = u;
+    g.beginPath(); g.moveTo(r * 0.06, -r * 1.02 * tall2); g.bezierCurveTo(r * 0.62, -r * 0.92 * tall2, r * 1.03, -r * 0.42 * tall2, r, r * 0.3); g.stroke();
+    for (let k = 0; k < 16; k++) glow(g, [120, 226, 192], (R() - 0.5) * r * 1.7, r * 0.2 - R() * R() * r * 0.9, (1 + R() * 2.6) * u, 0.24 + R() * 0.34);
+    g.restore();
+    strands(g, G, R, tx - r * 0.85, tx + r * 0.85, ty + r * 0.3, Math.round(34 * thick), (h / u) * 0.2, mix(color, [20, 54, 50], 0.4));
+  });
+}
+
+function paintMid(g, G, R, desc) {
   const { W, H, u, hz } = G;
   const wh = H - hz;
+  const tree = desc.midStyle === 'bulbs' ? bulbTree : rootTree;
+  const [big, small] = desc.trees;
+  g.save();
+  if (desc.mirror) { g.translate(W, 0); g.scale(-1, 1); }
   mound(g, G, R, W * 0.60, hz + wh * 0.035, 54 * u, [6, 22, 22]);
   mound(g, G, R, W * 0.42, hz + wh * 0.012, 38 * u, [9, 27, 28]);
-  rootTree(g, G, R, { x: W * 0.925, base: hz + wh * 0.13, h: Math.min(H * 0.27, 245 * u), w: 29 * u, dir: -1, color: [4, 18, 19], roots: 9 });
+  if (small > 0) tree(g, G, R, { x: W * 0.925, base: hz + wh * 0.13, h: Math.min(H * 0.27, 245 * u) * small, w: 29 * u * small, dir: -1, color: [4, 18, 19], roots: 9 });
   mound(g, G, R, W * 0.94, hz + wh * 0.145, 64 * u, [3, 15, 15]);
-  rootTree(g, G, R, { x: W * 0.045, base: hz + wh * 0.205, h: Math.min(hz * 0.9 + wh * 0.12, 500 * u), w: 52 * u, dir: 1, color: [2, 12, 13], roots: 12 });
+  tree(g, G, R, { x: W * 0.045, base: hz + wh * 0.205, h: Math.min(hz * 0.9 + wh * 0.12, 500 * u) * big, w: 52 * u * big, dir: 1, color: [2, 12, 13], roots: 12 });
   mound(g, G, R, W * 0.04, hz + wh * 0.225, 88 * u, [2, 11, 11]);
+  g.restore();
   for (const k of G.rocks) paintRock(g, G, R, k);
 }
 
@@ -440,6 +549,7 @@ function paintBank(g, G, R, fn, x0, x1) {
 
 function paintFore(g, G, R) {
   const { W, H, u } = G;
+  if (G.flip(0) !== 0) { g.translate(W, 0); g.scale(-1, 1); }
   paintBank(g, G, R, G.rightBank, W * 0.48, W + 4);
   paintBank(g, G, R, G.leftBank, -4, W * 0.66);
   // racines proches qui plongent dans l'eau
@@ -448,23 +558,20 @@ function paintFore(g, G, R) {
   limb(g, G, [W + 20 * u, H * 0.9, W * 0.9, H * 0.868, W * 0.84, H * 0.955, W * 0.72, H * 0.945], 19 * u, 3.5 * u, [2, 9, 9], 45);
 }
 
-export function buildScene(G, dpr) {
-  const R = mulberry32(SEED);
+export function buildScene(G, dpr, desc) {
+  const R = mulberry32(desc.seed);
   const [sky, sg] = layer(G, dpr);
   paintSky(sg, G, R);
   const [far, fg] = layer(G, dpr);
-  paintFar(fg, G, R);
+  if (desc.mirror) { fg.translate(G.W, 0); fg.scale(-1, 1); }
+  paintFar(fg, G, R, desc);
   const [mid, mg] = layer(G, dpr);
-  paintMid(mg, G, R);
+  paintMid(mg, G, R, desc);
   const [fore, og] = layer(G, dpr);
   paintFore(og, G, R);
 
-  // Source des reflets : à demi-résolution, volontairement douce.
+  // Source des reflets : à demi-résolution, volontairement douce. Recomposée à mesure que le ciel bouge.
   const refl = makeCanvas(G.W * 0.75, G.H * 0.75);
-  const rg = refl.getContext('2d');
-  rg.drawImage(sky, 0, 0, refl.width, refl.height);
-  rg.drawImage(far, 0, 0, refl.width, refl.height);
-  rg.drawImage(mid, 0, 0, refl.width, refl.height);
 
   return { sky, far, mid, fore, refl };
 }

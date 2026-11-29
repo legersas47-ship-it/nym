@@ -28,22 +28,31 @@ Une fenêtre sur un marécage bioluminescent. Pas de score ni de mission : on re
 - Le son exige un premier toucher. Sur les versions anciennes d'iOS, l'interrupteur silencieux peut le couper.
 - Pour une longue contemplation, laisser l'iPhone branché.
 
+## Le voyage
+
+- La première escale est NYM. Ensuite, **chaque matin à partir de 5 h** (heure locale), un autre monde attend : couleurs, géante du ciel, relief, végétation, climat et faune changent. Si l'application est restée ouverte, le passage se fait en fondu ; sinon à la réouverture.
+- **Le ciel bouge** (`js/sky.js`) : la géante tourne sur elle-même, change de phase et traverse le ciel en 38 minutes environ ; des satellites et des lunes gravitent. Les positions suivent l'horloge réelle.
+- **Le monde pousse :** des plantes percent et grandissent au fil des heures, plus vite quand il a plu.
+- **Les espèces évoluent :** d'une escale à l'autre, de petites mutations s'additionnent (taille, allure, nombre de pattes, d'anneaux ou de filaments, crêtes).
+- Les réglages permettent de rester sur un monde ou de repartir tout de suite. Il n'y a pas de retour en arrière, sauf à tout recommencer depuis NYM.
+
 ## Le monde
 
 - **Climat** (`js/sim.js`) : calme, brise, vent, brume, bruine, pluie forte, orage lointain. Les transitions sont pondérées par l'humidité. Après la pluie, les feuilles gouttent, la brume monte et les insectes sortent.
 - **Faune** (`js/fauna.js`) : essaims lumineux (trois sortes), méduses aériennes, mirelles amphibies, lueurs aquatiques, un arpenteur, un brouteur, et des espèces rares jamais annoncées.
 - **Végétation** (`js/flora.js`) : chaque organisme a son rythme, sa raideur et sa réaction à la pluie.
 - **Son** (`js/audio.js`) : entièrement synthétisé avec Web Audio, sans fichier ni boucle enregistrée.
-- **Mémoire** : réglages, climat, humidité et espèces rencontrées sont conservés dans le navigateur.
+- **Mémoire** : réglages, voyage, climat, humidité, pousses, corolles, animaux présents et espèces rencontrées sont conservés. Après une courte absence, les animaux ont poursuivi leur route ; au-delà de 10 minutes, les voyageurs sont partis. Au retour, une phrase résume ce qui a changé. Cette mémoire reste sur l'appareil ; Safari et l'application installée ont chacun la leur.
 
 ## Mode d'essai
 
 Pour ne pas attendre la pluie, ajouter à l'adresse :
 
 - `?meteo=` suivi de `calme`, `brise`, `vent`, `brume`, `bruine`, `pluie` ou `orage` ;
-- `?faune=` suivi de `veilleur`, `raie` ou `dormeur` (attention, cela gâche la surprise).
+- `?faune=` suivi de `veilleur`, `raie` ou `dormeur` (attention, cela gâche la surprise) ;
+- `?monde=` suivi d'un numéro d'escale, pour un aperçu qui n'enregistre rien.
 
-Les deux se combinent : `?meteo=brume&faune=veilleur`.
+Ils se combinent : `?meteo=brume&monde=3`.
 
 ## Développement
 

@@ -1,5 +1,8 @@
 // Compose les plans dans l'ordre de profondeur et applique l'étalonnage (nuit, luminosité).
-import { clamp, lerp, approach, rand } from './util.js';
+import { clamp, lerp, approach, rand, glow, clearGlow } from './util.js';
+import { instrument, setTheme } from './theme.js';
+import { Sky } from './sky.js';
+import { describeWorld } from './journey.js';
 import { createGeometry, buildScene } from './scene.js';
 import { Flora } from './flora.js';
 import { Atmosphere } from './atmosphere.js';
@@ -8,7 +11,11 @@ import { Fauna } from './fauna.js';
 export class World {
   constructor(canvas, sim) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = instrument(canvas.getContext('2d', { alpha: false }));
+    this.desc = describeWorld(0, 0);
+    this.arrivedAt = Date.now();
+    this.growth = 0;
+    setTheme(this.desc.palette);
     this.sim = sim;
     this.t = rand(100, 900);
     this.nightK = 0;
@@ -25,21 +32,71 @@ export class World {
     sim.on('resonance', () => this.atmo?.startResonance());
   }
 
+  // Ce qu'il faut retenir pour rouvrir exactement la même scène.
+  memory() {
+    return this.flora ? { creatures: this.fauna.snapshot(), t: this.t, scroll: this.atmo.scroll } : null;
+  }
+
+  // Change de planète. La scène est reconstruite au prochain resize().
+  setDestination(desc, arrivedAt, growth = 0) {
+    this.desc = desc;
+    this.arrivedAt = arrivedAt;
+    this.growth = growth;
+    this.savedPlants = null;
+    this.resume = null;
+    this.flora = null;
+    setTheme(desc.palette);
+    clearGlow();
+    this.sim.bias = desc.weather;
+  }
+
+  composeReflection(glowMul) {
+    const { refl, sky, far, mid } = this.layers;
+    const g = refl.getContext('2d');
+    const k = refl.width / this.W;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(sky, 0, 0, refl.width, refl.height);
+    g.setTransform(k, 0, 0, k, 0, 0);
+    this.sky.drawBodies(g, glowMul);
+    g.drawImage(far, 0, 0, this.W, this.H);
+    this.sky.drawIsles(g, this.t, 0, 0);
+    g.drawImage(mid, 0, 0, this.W, this.H);
+  }
+
+  // Lumière du matin, calée sur l'heure réelle.
+  dawn() {
+    const now = new Date();
+    const h = now.getHours() + now.getMinutes() / 60;
+    return Math.max(0, 1 - Math.abs(h - 7.5) / 2.7);
+  }
+
   resize(W, H, force = false) {
     const dpr = Math.min(window.devicePixelRatio || 1, this.view.eco ? 1.25 : this.maxDpr);
-    if (!force && W === this.W && H === this.H && dpr === this.dpr) return;
+    if (!force && this.flora && W === this.W && H === this.H && dpr === this.dpr) return;
     const saved = this.flora?.save();
+    // une rotation d'écran ne doit pas faire disparaître les animaux
+    const living = this.flora ? { creatures: this.fauna.snapshot(), away: 0, t: this.t, scroll: this.atmo.scroll } : this.resume;
     this.W = W; this.H = H; this.dpr = dpr;
     this.canvas.width = Math.round(W * dpr);
     this.canvas.height = Math.round(H * dpr);
-    this.G = createGeometry(W, H);
+    this.G = createGeometry(W, H, this.desc);
     // iOS limite la mémoire des canvas : on libère les anciens plans avant d'en peindre d'autres.
     for (const c of Object.values(this.layers || {})) c.width = c.height = 0;
-    this.layers = buildScene(this.G, dpr);
-    this.flora = new Flora(this.G);
+    this.layers = buildScene(this.G, dpr, this.desc);
+    this.sky = new Sky(this.G, this.desc, this.arrivedAt, dpr);
+    this.reflIn = 0;
+    this.flora = new Flora(this.G, this.desc);
+    this.flora.setGrowth(this.growth);
     this.flora.load(saved || this.savedPlants);
     this.atmo = new Atmosphere(this.G, this.view.eco ? 0.55 : 1);
-    this.fauna.setWorld(this.G, this.flora, this.atmo);
+    this.fauna.setWorld(this.G, this.flora, this.atmo, this.desc);
+    if (living) {
+      if (Number.isFinite(living.t)) this.t = living.t + (living.away || 0);
+      if (Array.isArray(living.scroll) && living.scroll.every(Number.isFinite)) this.atmo.scroll = [...living.scroll];
+      this.fauna.restore(living.creatures, living.away);
+    }
+    this.resume = null;
+    this.atmo.prime(this.sim);
     const v = this.ctx.createRadialGradient(W / 2, H * 0.47, Math.min(W, H) * 0.35, W / 2, H * 0.52, Math.hypot(W, H) * 0.62);
     v.addColorStop(0, 'rgba(0,4,6,0)');
     v.addColorStop(1, 'rgba(0,3,5,0.5)');
@@ -86,6 +143,17 @@ export class World {
 
     fauna.update(env, vdt, dt);
     atmo.update(vdt);
+    if (Math.abs(this.growth - flora.growth) > 0.004) flora.setGrowth(this.growth);
+    const skyDome = this.sky;
+    skyDome.locate();
+    // le reflet sur l'eau suit la géante, plus vif quand elle est haute
+    atmo.moon.x = clamp(skyDome.pos.x, -60, W + 60);
+    atmo.moon.k = clamp((1 - skyDome.pos.y / hz) * 1.7, 0.15, 1.15) * clamp(skyDome.R / (43 * G.u), 0.7, 1.3);
+    this.reflIn -= dt;
+    if (this.reflIn <= 0) {
+      this.reflIn = view.eco ? 3 : 1;
+      this.composeReflection(glowMul);
+    }
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
@@ -94,18 +162,28 @@ export class World {
     // ciel
     ctx.drawImage(layers.sky, 0, 0, W, H);
     atmo.drawSkyFx(ctx, sim, t);
+    const clear = 1 - sim.cloud * 0.85;
+    skyDome.drawAurora(ctx, t, clear * glowMul);
+    skyDome.drawBodies(ctx, glowMul, 1 - sim.cloud * 0.6);
+    skyDome.drawMeteor(ctx, vdt, clear * glowMul);
+    const dawn = this.dawn();
+    if (dawn > 0.01) {
+      ctx.__raw = true;
+      glow(ctx, [190, 132, 96], W * 0.4, hz, W * 1.1, dawn * 0.2 * (1 - sim.cloud * 0.5), hz * 0.34);
+      ctx.__raw = false;
+    }
     atmo.drawClouds(ctx, sim, vdt);
     atmo.drawLightningSky(ctx, sim);
     fauna.drawSky(ctx, env);
 
     // lointains
     ctx.drawImage(layers.far, 0, 0, W, H);
+    skyDome.drawIsles(ctx, t, vdt, sim.windX);
     fauna.drawHorizon(ctx, env);
     atmo.drawHorizonMist(ctx, sim, vdt);
 
     // eau
     atmo.drawWater(ctx, sim, t, layers.refl, glowMul);
-    atmo.updateDrips; // les gouttes sont dessinées après la végétation
     fauna.drawDeep(ctx, env);
     fauna.drawBehindTrees(ctx, env);
 
@@ -136,6 +214,7 @@ export class World {
     atmo.drawShore(ctx, sim, env.sink, t);
     const half = flora.fore.length - 2; // les deux grandes fougères proches masquent le Brouteur
     for (let i = 0; i < half; i++) flora.fore[i].draw(ctx, env);
+    for (const p of flora.sprouted) p.draw(ctx, env);
     fauna.drawBank(ctx, env);
     flora.grass.draw(ctx, env);
     for (let i = half; i < flora.fore.length; i++) flora.fore[i].draw(ctx, env);
@@ -148,7 +227,9 @@ export class World {
     fauna.drawAir(ctx, env, true);
     atmo.drawRain(ctx, [2], slant);
 
+    ctx.__raw = true; // l'étalonnage n'est jamais teinté
     this.grade(sim);
+    ctx.__raw = false;
   }
 
   grade(sim) {
