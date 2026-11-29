@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>NYM</title>
+  <meta name="description" content="Une fenêtre sur un marécage extraterrestre bioluminescent qui vit à son propre rythme.">
+  <meta name="theme-color" content="#02080a">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NYM">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="world" aria-label="Le marécage de NYM. Toucher pour afficher l’heure."></canvas>
+
+  <div id="entry">
+    <div class="entry-inner">
+      <h1>NYM</h1>
+      <p class="tag">une fenêtre sur un monde vivant</p>
+      <button id="btn-enter" type="button">Entrer</button>
+      <button id="btn-silent" type="button" class="link">entrer en silence</button>
+      <p id="install-hint" class="hint" hidden>Pour le plein écran : bouton Partager de Safari, puis « Sur l’écran d’accueil ».</p>
+    </div>
+  </div>
+
+  <nav id="dock" hidden>
+    <button id="btn-night" type="button" aria-label="Mode nuit" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.6A7.6 7.6 0 0 1 9.4 5a7.6 7.6 0 1 0 9.6 9.6Z"/></svg>
+    </button>
+    <button id="btn-panel" type="button" aria-label="Réglages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2" class="core"/><circle cx="12" cy="12" r="7.5" stroke-dasharray="1.5 4.35"/></svg>
+    </button>
+  </nav>
+
+  <section id="panel" aria-label="Réglages">
+    <header>
+      <span>NYM</span>
+      <button id="btn-close" type="button" aria-label="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </header>
+    <div class="scroll">
+      <label class="row"><span>Son</span><input type="checkbox" role="switch" data-pref="sound"></label>
+      <label class="range"><span>Volume</span><input type="range" min="0" max="100" data-pref="volume"></label>
+      <label class="range"><span>Intensité de l’ambiance</span><input type="range" min="0" max="100" data-pref="ambience"></label>
+      <hr>
+      <label class="row"><span>Mode nuit</span><input type="checkbox" role="switch" data-pref="night"></label>
+      <label class="range"><span>Luminosité de la scène</span><input type="range" min="7" max="100" data-pref="brightness"></label>
+      <details>
+        <summary>Encore trop lumineux ?</summary>
+        <p>NYM ne peut pas régler l’écran lui-même, ni ouvrir les Réglages. Sur l’iPhone :</p>
+        <p>• baissez la luminosité dans le Centre de contrôle (glisser depuis le coin supérieur droit) ;</p>
+        <p>• ou activez Réglages → Accessibilité → Affichage et taille du texte → Réduire le point blanc.</p>
+      </details>
+      <hr>
+      <label class="row"><span>Mode écran discret<small>Monde ralenti, lueurs atténuées</small></span><input type="checkbox" role="switch" data-pref="discreet"></label>
+      <label class="row"><span>Économie d’énergie<small>Moins d’images et de particules</small></span><input type="checkbox" role="switch" data-pref="eco"></label>
+      <label class="row"><span>Réduire les animations</span><input type="checkbox" role="switch" data-pref="reduced"></label>
+      <label class="row"><span>Maintenir l’heure visible</span><input type="checkbox" role="switch" data-pref="pinned"></label>
+      <label class="row"><span>Garder l’écran allumé<small id="wake-status"></small></span><input type="checkbox" role="switch" data-pref="awake"></label>
+      <hr>
+      <p class="help">Glissez verticalement sur la moitié gauche pour la lumière, sur la droite pour le volume. Un appui long ouvre ce panneau.</p>
+      <button id="btn-hide" type="button" class="action">Masquer les commandes</button>
+      <button id="btn-reset" type="button" class="action subtle">Réinitialiser le monde</button>
+    </div>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <noscript>NYM a besoin de JavaScript.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
